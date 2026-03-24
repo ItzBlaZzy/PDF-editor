@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>PDF Editor Lite — Nyxen</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<style>
+:root {
+  --bg:#0a0a0f; --surface:#0f0f16; --surface2:#141420;
+  --border:#1e1e2e; --border2:#2a2a3e;
+  --white:#f0f0f5; --grey:#6b6b80; --grey2:#3a3a50;
+  --mono:'DM Mono',monospace; --display:'Bebas Neue',sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--bg);color:var(--white);font-family:var(--mono);min-height:100vh;display:flex;flex-direction:column;}
+body::after{content:'';position:fixed;inset:0;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");pointer-events:none;z-index:999;opacity:0.4;}
+
+nav{display:flex;align-items:center;justify-content:space-between;padding:20px 48px;border-bottom:1px solid var(--border);background:rgba(10,10,15,0.9);backdrop-filter:blur(16px);position:sticky;top:0;z-index:50;}
+.nav-logo{font-family:var(--display);font-size:22px;letter-spacing:4px;color:var(--white);text-decoration:none;}
+.nav-logo span{color:var(--grey);}
+.nav-back{font-size:11px;letter-spacing:2px;color:var(--grey);text-decoration:none;transition:color 0.2s;}
+.nav-back:hover{color:var(--white);}
+
+.toolbar{display:flex;gap:8px;padding:16px 48px;border-bottom:1px solid var(--border);background:var(--surface);flex-wrap:wrap;align-items:center;}
+.tool-btn{
+  padding:9px 18px;background:transparent;border:1px solid var(--border2);
+  border-radius:4px;color:var(--grey);font-family:var(--mono);font-size:10px;
+  letter-spacing:2px;cursor:pointer;transition:all 0.2s;
+}
+.tool-btn:hover{border-color:var(--white);color:var(--white);}
+.tool-btn.active{background:var(--surface2);border-color:var(--border2);color:var(--white);}
+.tool-btn.primary{background:var(--white);color:var(--bg);border-color:var(--white);font-weight:500;}
+.tool-btn.primary:hover{background:#fff;box-shadow:0 4px 16px rgba(240,240,245,0.1);}
+.toolbar-sep{width:1px;height:28px;background:var(--border);margin:0 4px;}
+.file-count{font-size:10px;letter-spacing:2px;color:var(--grey2);margin-left:auto;}
+
+.workspace{display:grid;grid-template-columns:280px 1fr;flex:1;min-height:0;}
+
+/* SIDEBAR */
+.sidebar{border-right:1px solid var(--border);overflow-y:auto;display:flex;flex-direction:column;}
+.sidebar-section{padding:20px;border-bottom:1px solid var(--border);}
+.sidebar-title{font-size:10px;letter-spacing:3px;color:var(--grey2);margin-bottom:12px;}
+
+.drop-zone{
+  border:1px dashed var(--border2);border-radius:6px;padding:24px 16px;
+  text-align:center;cursor:pointer;transition:all 0.2s;
+}
+.drop-zone:hover,.drop-zone.drag-over{border-color:var(--grey);background:var(--surface2);}
+.drop-zone input{display:none;}
+.drop-icon{font-size:24px;margin-bottom:8px;}
+.drop-text{font-size:10px;letter-spacing:2px;color:var(--grey2);line-height:1.8;}
+
+.file-list{padding:0;}
+.file-item{
+  display:flex;align-items:center;gap:10px;
+  padding:12px 20px;cursor:pointer;transition:background 0.15s;
+  border-bottom:1px solid var(--border);
+}
+.file-item:hover{background:var(--surface);}
+.file-item.active{background:var(--surface2);}
+.file-icon{font-size:16px;flex-shrink:0;}
+.file-info{flex:1;min-width:0;}
+.file-name{font-size:11px;color:var(--white);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.file-meta{font-size:9px;color:var(--grey2);letter-spacing:1px;margin-top:2px;}
+.file-remove{background:transparent;border:none;color:var(--grey2);cursor:pointer;font-size:14px;transition:color 0.2s;padding:2px;}
+.file-remove:hover{color:var(--white);}
+
+/* PANELS */
+.panel{display:none;padding:24px;border-bottom:1px solid var(--border);}
+.panel.active{display:block;}
+.panel-label{font-size:10px;letter-spacing:3px;color:var(--grey2);margin-bottom:16px;}
+.input-field{
+  width:100%;background:var(--surface2);border:1px solid var(--border);
+  border-radius:4px;padding:9px 12px;color:var(--white);font-family:var(--mono);
+  font-size:12px;outline:none;margin-bottom:10px;transition:border-color 0.2s;
+}
+.input-field:focus{border-color:var(--border2);}
+.action-btn{
+  width:100%;padding:10px;background:var(--white);color:var(--bg);
+  font-family:var(--mono);font-size:10px;font-weight:500;letter-spacing:2px;
+  border:none;border-radius:4px;cursor:pointer;transition:all 0.2s;margin-bottom:8px;
+}
+.action-btn:hover{background:#fff;}
+.action-btn.sec{background:transparent;color:var(--grey);border:1px solid var(--border2);}
+.action-btn.sec:hover{color:var(--white);border-color:var(--white);}
+.field-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+
+/* MAIN AREA */
+.main-area{overflow-y:auto;padding:32px;display:flex;flex-direction:column;align-items:center;gap:24px;}
+
+.empty-main{
+  flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  text-align:center;color:var(--grey2);gap:16px;
+}
+.empty-title{font-family:var(--display);font-size:48px;letter-spacing:4px;color:var(--border2);}
+.empty-sub{font-size:11px;letter-spacing:2px;line-height:2;}
+
+.page-card{
+  background:var(--surface);border:1px solid var(--border);border-radius:8px;
+  overflow:hidden;width:100%;max-width:600px;position:relative;
+  transition:border-color 0.2s;
+}
+.page-card:hover{border-color:var(--border2);}
+.page-header{
+  display:flex;align-items:center;gap:12px;padding:12px 16px;
+  border-bottom:1px solid var(--border);background:var(--surface2);
+}
+.page-num{font-size:10px;letter-spacing:2px;color:var(--grey2);}
+.page-actions{display:flex;gap:6px;margin-left:auto;}
+.page-btn{
+  padding:4px 10px;background:transparent;border:1px solid var(--border);
+  border-radius:3px;color:var(--grey2);font-family:var(--mono);font-size:9px;
+  cursor:pointer;transition:all 0.15s;
+}
+.page-btn:hover{color:var(--white);border-color:var(--border2);}
+.page-btn.danger:hover{color:#ef4444;border-color:#ef4444;}
+.page-canvas-wrap{padding:16px;display:flex;justify-content:center;background:var(--bg);}
+.page-canvas-wrap canvas{max-width:100%;box-shadow:0 4px 24px rgba(0,0,0,0.5);}
+
+.text-overlay{position:absolute;cursor:move;font-family:monospace;}
+
+.status-bar{
+  padding:8px 48px;border-top:1px solid var(--border);
+  font-size:9px;letter-spacing:2px;color:var(--grey2);
+  display:flex;justify-content:space-between;
+  background:var(--surface);
+}
+
+@media(max-width:900px){
+  .workspace{grid-template-columns:1fr;}
+  .sidebar{display:none;}
+  nav,toolbar{padding:16px 24px;}
+}
+</style>
+</head>
+<body>
+<nav>
+  <a href="https://nyxen.space" class="nav-logo">NYX<span>EN</span></a>
+  <a href="https://nyxen.space" class="nav-back">← ALL TOOLS</a>
+</nav>
+
+<div class="toolbar">
+  <button class="tool-btn active" onclick="setTool('view',this)">VIEW</button>
+  <button class="tool-btn" onclick="setTool('merge',this)">MERGE</button>
+  <button class="tool-btn" onclick="setTool('split',this)">SPLIT</button>
+  <button class="tool-btn" onclick="setTool('text',this)">ADD TEXT</button>
+  <button class="tool-btn" onclick="setTool('reorder',this)">REORDER</button>
+  <div class="toolbar-sep"></div>
+  <button class="tool-btn primary" onclick="exportPDF()">↓ EXPORT PDF</button>
+  <span class="file-count" id="file-count">NO FILES LOADED</span>
+</div>
+
+<div class="workspace">
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="sidebar-section">
+      <div class="sidebar-title">// LOAD FILES</div>
+      <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()"
+        ondragover="e=>e.preventDefault()" ondrop="handleDrop(event)" ondragover="handleDragOver(event)">
+        <input type="file" id="file-input" accept=".pdf" multiple onchange="loadFiles(this.files)"/>
+        <div class="drop-icon">📄</div>
+        <div class="drop-text">CLICK TO UPLOAD<br/>OR DRAG & DROP<br/>PDF FILES HERE</div>
+      </div>
+    </div>
+
+    <div class="file-list" id="file-list"></div>
+
+    <!-- VIEW PANEL -->
+    <div class="panel active" id="panel-view">
+      <div class="panel-label">// VIEW MODE</div>
+      <p style="font-size:11px;color:var(--grey2);line-height:1.8">Load a PDF to preview its pages. Use the toolbar to switch modes.</p>
+    </div>
+
+    <!-- MERGE PANEL -->
+    <div class="panel" id="panel-merge">
+      <div class="panel-label">// MERGE PDFs</div>
+      <p style="font-size:11px;color:var(--grey2);line-height:1.8;margin-bottom:16px">Load multiple PDFs above. They will be merged in the order shown.</p>
+      <button class="action-btn" onclick="mergePDFs()">MERGE ALL PDFS</button>
+    </div>
+
+    <!-- SPLIT PANEL -->
+    <div class="panel" id="panel-split">
+      <div class="panel-label">// SPLIT PDF</div>
+      <p style="font-size:11px;color:var(--grey2);line-height:1.8;margin-bottom:12px">Extract specific pages from the active PDF.</p>
+      <label style="font-size:9px;letter-spacing:2px;color:var(--grey2);display:block;margin-bottom:6px">PAGE RANGE (e.g. 1-3, 5)</label>
+      <input class="input-field" id="split-range" placeholder="1-3, 5, 7"/>
+      <button class="action-btn" onclick="splitPDF()">EXTRACT PAGES</button>
+    </div>
+
+    <!-- TEXT PANEL -->
+    <div class="panel" id="panel-text">
+      <div class="panel-label">// ADD TEXT</div>
+      <label style="font-size:9px;letter-spacing:2px;color:var(--grey2);display:block;margin-bottom:6px">TEXT</label>
+      <input class="input-field" id="text-content" placeholder="Your text here..."/>
+      <label style="font-size:9px;letter-spacing:2px;color:var(--grey2);display:block;margin-bottom:6px">PAGE NUMBER</label>
+      <input class="input-field" id="text-page" placeholder="1" type="number" min="1" value="1"/>
+      <div class="field-row">
+        <div>
+          <label style="font-size:9px;letter-spacing:2px;color:var(--grey2);display:block;margin-bottom:6px">X POS (%)</label>
+          <input class="input-field" id="text-x" placeholder="50" type="number" value="10"/>
+        </div>
+        <div>
+          <label style="font-size:9px;letter-spacing:2px;color:var(--grey2);display:block;margin-bottom:6px">Y POS (%)</label>
+          <input class="input-field" id="text-y" placeholder="50" type="number" value="10"/>
+        </div>
+      </div>
+      <label style="font-size:9px;letter-spacing:2px;color:var(--grey2);display:block;margin-bottom:6px">FONT SIZE</label>
+      <input class="input-field" id="text-size" placeholder="12" type="number" value="12"/>
+      <button class="action-btn" onclick="addText()">ADD TO PDF</button>
+    </div>
+
+    <!-- REORDER PANEL -->
+    <div class="panel" id="panel-reorder">
+      <div class="panel-label">// REORDER PAGES</div>
+      <p style="font-size:11px;color:var(--grey2);line-height:1.8;margin-bottom:12px">Use ↑ ↓ buttons on each page card to reorder them.</p>
+      <button class="action-btn" onclick="applyReorder()">APPLY ORDER</button>
+    </div>
+  </div>
+
+  <!-- MAIN AREA -->
+  <div class="main-area" id="main-area">
+    <div class="empty-main" id="empty-state">
+      <div class="empty-title">PDF<br/>EDITOR</div>
+      <div class="empty-sub">LOAD A PDF FROM THE SIDEBAR<br/>TO GET STARTED<br/><br/>MERGE · SPLIT · ADD TEXT · REORDER<br/>ALL IN YOUR BROWSER</div>
+    </div>
+  </div>
+</div>
+
+<div class="status-bar">
+  <span id="status-left">READY</span>
+  <span>NYXEN PDF EDITOR LITE — ALL PROCESSING IN BROWSER</span>
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+let files = []; // {name, bytes, pdfDoc(pdfLib), pdfjsDoc}
+let activeFi = -1;
+let pageOrder = []; // [{fileIndex, pageIndex}]
+let textAnnotations = []; // {page(1-based), text, x, y, size}
+let currentTool = 'view';
+
+function setStatus(msg) { document.getElementById('status-left').textContent = msg; }
+
+function setTool(t, el) {
+  currentTool = t;
+  document.querySelectorAll('.tool-btn').forEach(b=>b.classList.remove('active'));
+  el.classList.add('active');
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.getElementById('panel-'+t).classList.add('active');
+}
+
+function handleDragOver(e) { e.preventDefault(); document.getElementById('drop-zone').classList.add('drag-over'); }
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById('drop-zone').classList.remove('drag-over');
+  loadFiles(e.dataTransfer.files);
+}
+
+async function loadFiles(flist) {
+  for(const f of flist) {
+    if(!f.name.endsWith('.pdf')) continue;
+    setStatus(`Loading ${f.name}...`);
+    const bytes = await f.arrayBuffer();
+    const pdfLibDoc = await PDFLib.PDFDocument.load(bytes);
+    const pdfjsDoc = await pdfjsLib.getDocument({data: bytes.slice()}).promise;
+    files.push({name: f.name, bytes, pdfDoc: pdfLibDoc, pdfjsDoc});
+    // add pages to order
+    for(let i=0;i<pdfLibDoc.getPageCount();i++) pageOrder.push({fi: files.length-1, pi: i});
+  }
+  renderFileList();
+  if(activeFi < 0 && files.length > 0) { activeFi = 0; }
+  renderPages();
+  updateFileCount();
+  setStatus(`${files.length} file(s) loaded — ${pageOrder.length} total pages`);
+}
+
+function renderFileList() {
+  const el = document.getElementById('file-list');
+  if(!files.length) { el.innerHTML=''; return; }
+  el.innerHTML = files.map((f,i) => `
+    <div class="file-item ${i===activeFi?'active':''}" onclick="setActive(${i})">
+      <span class="file-icon">📄</span>
+      <div class="file-info">
+        <div class="file-name">${f.name}</div>
+        <div class="file-meta">${f.pdfDoc.getPageCount()} PAGES</div>
+      </div>
+      <button class="file-remove" onclick="removeFile(${i},event)">×</button>
+    </div>
+  `).join('');
+}
+
+function setActive(i) { activeFi = i; renderFileList(); renderPages(); }
+
+function removeFile(i, e) {
+  e.stopPropagation();
+  pageOrder = pageOrder.filter(p=>p.fi !== i).map(p=>({...p, fi: p.fi > i ? p.fi-1 : p.fi}));
+  files.splice(i, 1);
+  if(activeFi >= files.length) activeFi = files.length-1;
+  renderFileList(); renderPages(); updateFileCount();
+}
+
+function updateFileCount() {
+  const el = document.getElementById('file-count');
+  el.textContent = files.length ? `${files.length} FILE(S) · ${pageOrder.length} PAGES` : 'NO FILES LOADED';
+}
+
+async function renderPages() {
+  const area = document.getElementById('main-area');
+  const empty = document.getElementById('empty-state');
+  if(!files.length || activeFi < 0) {
+    area.innerHTML = '';
+    area.appendChild(empty);
+    empty.style.display = 'flex';
+    return;
+  }
+  empty.style.display = 'none';
+  area.innerHTML = '';
+
+  const file = files[activeFi];
+  const numPages = file.pdfjsDoc.numPages;
+
+  for(let pi=0; pi<numPages; pi++) {
+    const card = document.createElement('div');
+    card.className = 'page-card';
+    card.id = `page-card-${pi}`;
+
+    const header = document.createElement('div');
+    header.className = 'page-header';
+    header.innerHTML = `
+      <span class="page-num">PAGE ${pi+1} OF ${numPages}</span>
+      <div class="page-actions">
+        ${pi > 0 ? `<button class="page-btn" onclick="movePage(${pi},'up')">↑ UP</button>` : ''}
+        ${pi < numPages-1 ? `<button class="page-btn" onclick="movePage(${pi},'down')">↓ DOWN</button>` : ''}
+        <button class="page-btn danger" onclick="deletePage(${pi})">✕ DELETE</button>
+      </div>
+    `;
+    card.appendChild(header);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'page-canvas-wrap';
+    const canvas = document.createElement('canvas');
+    wrap.appendChild(canvas);
+    card.appendChild(wrap);
+    area.appendChild(card);
+
+    const page = await file.pdfjsDoc.getPage(pi+1);
+    const vp = page.getViewport({scale:1.2});
+    canvas.width = vp.width; canvas.height = vp.height;
+    await page.render({canvasContext: canvas.getContext('2d'), viewport: vp}).promise;
+  }
+}
+
+async function movePage(pi, dir) {
+  const file = files[activeFi];
+  const doc = file.pdfDoc;
+  const bytes = await doc.save();
+  const newDoc = await PDFLib.PDFDocument.load(bytes);
+  const pages = newDoc.getPages();
+  const swapWith = dir==='up' ? pi-1 : pi+1;
+  if(swapWith < 0 || swapWith >= pages.length) return;
+
+  // Rebuild page order
+  const allPages = newDoc.getPages();
+  const order = allPages.map((_,i)=>i);
+  [order[pi], order[swapWith]] = [order[swapWith], order[pi]];
+
+  const finalDoc = await PDFLib.PDFDocument.create();
+  for(const idx of order) {
+    const [copied] = await finalDoc.copyPages(newDoc, [idx]);
+    finalDoc.addPage(copied);
+  }
+  const finalBytes = await finalDoc.save();
+  const newPdfLibDoc = await PDFLib.PDFDocument.load(finalBytes);
+  const newPdfjsDoc = await pdfjsLib.getDocument({data: finalBytes.slice()}).promise;
+  files[activeFi] = {...files[activeFi], pdfDoc: newPdfLibDoc, pdfjsDoc: newPdfjsDoc, bytes: finalBytes};
+  setStatus('Page reordered');
+  renderPages();
+}
+
+async function deletePage(pi) {
+  const doc = files[activeFi].pdfDoc;
+  const bytes = await doc.save();
+  const newDoc = await PDFLib.PDFDocument.load(bytes);
+  newDoc.removePage(pi);
+  const newBytes = await newDoc.save();
+  const newPdfjsDoc = await pdfjsLib.getDocument({data: newBytes.slice()}).promise;
+  files[activeFi] = {...files[activeFi], pdfDoc: newDoc, pdfjsDoc: newPdfjsDoc, bytes: newBytes};
+  setStatus('Page deleted');
+  renderPages(); updateFileCount();
+}
+
+async function mergePDFs() {
+  if(files.length < 2) { setStatus('Load at least 2 PDFs to merge'); return; }
+  setStatus('Merging...');
+  const merged = await PDFLib.PDFDocument.create();
+  for(const f of files) {
+    const src = await PDFLib.PDFDocument.load(f.bytes);
+    const copied = await merged.copyPages(src, src.getPageIndices());
+    copied.forEach(p=>merged.addPage(p));
+  }
+  const bytes = await merged.save();
+  download(bytes, 'merged.pdf');
+  setStatus('Merged PDF downloaded');
+}
+
+async function splitPDF() {
+  if(activeFi < 0) { setStatus('Select a file first'); return; }
+  const raw = document.getElementById('split-range').value;
+  const pages = parsePageRange(raw, files[activeFi].pdfDoc.getPageCount());
+  if(!pages.length) { setStatus('Invalid page range'); return; }
+  const src = await PDFLib.PDFDocument.load(files[activeFi].bytes);
+  const newDoc = await PDFLib.PDFDocument.create();
+  const copied = await newDoc.copyPages(src, pages.map(p=>p-1));
+  copied.forEach(p=>newDoc.addPage(p));
+  const bytes = await newDoc.save();
+  download(bytes, `split_pages_${raw.replace(/\s/g,'')}.pdf`);
+  setStatus('Split PDF downloaded');
+}
+
+function parsePageRange(str, max) {
+  const pages = new Set();
+  str.split(',').forEach(part => {
+    part = part.trim();
+    if(part.includes('-')) {
+      const [a,b] = part.split('-').map(Number);
+      for(let i=a;i<=Math.min(b,max);i++) pages.add(i);
+    } else {
+      const n = parseInt(part);
+      if(n>=1 && n<=max) pages.add(n);
+    }
+  });
+  return [...pages].sort((a,b)=>a-b);
+}
+
+async function addText() {
+  if(activeFi < 0) { setStatus('Load a PDF first'); return; }
+  const text = document.getElementById('text-content').value;
+  const pageNum = parseInt(document.getElementById('text-page').value) - 1;
+  const xPct = parseInt(document.getElementById('text-x').value) / 100;
+  const yPct = 1 - parseInt(document.getElementById('text-y').value) / 100;
+  const size = parseInt(document.getElementById('text-size').value) || 12;
+
+  const src = await PDFLib.PDFDocument.load(files[activeFi].bytes);
+  const page = src.getPages()[pageNum];
+  if(!page) { setStatus('Invalid page number'); return; }
+  const {width, height} = page.getSize();
+  page.drawText(text, {
+    x: width * xPct,
+    y: height * yPct,
+    size,
+    color: PDFLib.rgb(0,0,0),
+  });
+  const newBytes = await src.save();
+  const newDoc = await PDFLib.PDFDocument.load(newBytes);
+  const newPdfjsDoc = await pdfjsLib.getDocument({data: newBytes.slice()}).promise;
+  files[activeFi] = {...files[activeFi], pdfDoc: newDoc, pdfjsDoc: newPdfjsDoc, bytes: newBytes};
+  setStatus('Text added');
+  renderPages();
+}
+
+async function applyReorder() { setStatus('Order applied (use ↑↓ on page cards)'); }
+
+async function exportPDF() {
+  if(activeFi < 0 || !files.length) { setStatus('No PDF to export'); return; }
+  const bytes = files[activeFi].bytes instanceof ArrayBuffer ? new Uint8Array(files[activeFi].bytes) : files[activeFi].bytes;
+  download(bytes, files[activeFi].name.replace('.pdf','_edited.pdf'));
+  setStatus('PDF exported');
+}
+
+function download(bytes, filename) {
+  const blob = new Blob([bytes], {type:'application/pdf'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+}
+</script>
+</body>
+</html>
